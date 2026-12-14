@@ -1,0 +1,45 @@
+[33mcommit 83c52211cabaded4e902609de118fcae27355bcf[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mmaster[m[33m, [m[1;31morigin/master[m[33m, [m[1;31morigin/HEAD[m[33m)[m
+Author: Albus <albus.xiao@sjtu.edu.cn>
+Date:   Mon Dec 14 14:45:25 2026 +0800
+
+    Final Docs Revise
+
+[33mcommit eaaf2767ca58292aff075e9807255524b6297a21[m
+Author: Albus <albus.xiao@sjtu.edu.cn>
+Date:   Mon Dec 14 14:37:35 2026 +0800
+
+    Add Local Tests for Debug
+
+[33mcommit cb085767bb2b4c564514a649fab13de6d4fd1479[m
+Author: Albus <albus.xiao@sjtu.edu.cn>
+Date:   Mon Dec 14 13:39:49 2026 +0800
+
+    Revise the inconsistent docs
+
+[33mcommit 22f3d73e03990e0a3522b379cc58aaf48ba41b53[m
+Author: Albus <albus.xiao@sjtu.edu.cn>
+Date:   Thu Dec 10 23:12:46 2026 +0800
+
+    Revise Docs
+    
+    Remove the unused quasiquote unquote from OurScheme.md
+    Specify the margin for symbol and number tokens
+    Add a new bonus for README.md
+
+[33mcommit 75b7e1ab208e84681cd16e93b8f40d523046fd21[m
+Author: Albus <albus.xiao@sjtu.edu.cn>
+Date:   Thu Dec 10 22:11:44 2026 +0800
+
+    Little adjustment
+
+[33mcommit 2241c38218627740fa3cbb8c35bae94df5aa988c[m
+Author: Albus <albus.xiao@sjtu.edu.cn>
+Date:   Tue Dec 8 00:10:25 2026 +0800
+
+    Readme Revise
+
+[33mcommit 7b2dde1ce689d42c116e955cbfa102f94abab856[m
+Author: Albus <albus.xiao@sjtu.edu.cn>
+Date:   Wed Dec 2 19:45:57 2026 +0800
+
+    Final Release
