@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <cstddef>
+#include <utility>
 
 namespace Frame {
     namespace {
@@ -73,27 +75,41 @@ namespace Frame {
         root->introduced_aliases.insert_or_assign(introduced, original);
     }
 
-    Env::Env(std::shared_ptr<Env>)
+    Env::Env(std::shared_ptr<Env> parent) : parent_(std::move(parent))
     {
-        // TODO Evaluation: initialize a runtime frame and its enclosing environment.
-        throw std::logic_error("Runtime environment is not implemented");
     }
 
-    Datum_Utility::Datum Env::get(int, int) const
+    Datum_Utility::Datum Env::get(int depth, int slot) const
     {
-        // TODO Evaluation: retrieve the binding at the lexical address.
-        throw std::logic_error("Runtime environment lookup is not implemented");
+        if (depth < 0 || slot < 0) {
+            throw std::out_of_range("Invalid address");
+        }
+        if (depth == 0) {
+            return slots.at(static_cast<std::size_t>(slot));
+        }
+        if (!parent_) {
+            throw std::out_of_range("Exceeds environment");
+        }
+        return parent_->get(depth - 1, slot);
     }
 
-    void Env::set(int, int, Datum_Utility::Datum)
+    void Env::set(int depth, int slot, Datum_Utility::Datum value)
     {
-        // TODO Evaluation: update the binding at the lexical address.
-        throw std::logic_error("Runtime environment assignment is not implemented");
+        if (depth < 0 || slot < 0) {
+            throw std::out_of_range("Invalid address");
+        }
+        if (depth == 0) {
+            slots.at(static_cast<std::size_t>(slot)) = std::move(value);
+            return;
+        }
+        if (!parent_) {
+            throw std::out_of_range("Exceeds environment");
+        }
+        parent_->set(depth - 1, slot, std::move(value));
     }
 
-    void Env::add(Datum_Utility::Datum)
+    void Env::add(Datum_Utility::Datum value)
     {
-        // TODO Evaluation: add a binding in the current frame.
-        throw std::logic_error("Runtime environment binding is not implemented");
+        slots.push_back(std::move(value));
     }
 }
