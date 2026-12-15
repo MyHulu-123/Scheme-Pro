@@ -192,6 +192,62 @@ cmake --build build
 
 本阶段直接将 Reader 结果交给 Analyzer；第 5 阶段再加入长期存在的 Expander。宏定义若不产生表达式，则不分析或打印结果。正常输出应写入 `std::cout`，错误诊断信息写入 `std::cerr`；表达式报错后循环应能继续处理后续输入，并在输入结束（EOF）时返回 `0` 正常退出。在重定向或管道等非交互输入模式下，请不要向 `std::cout` 输出启动欢迎语或带动态行号的提示符，以便自动化验证可靠解析输出。恢复范围见 [OurScheme：输出与错误恢复](OurScheme.md#37-输出与错误恢复)。
 
+### 必看：交互模式与非交互模式
+
+编写 `src/main.cpp` 的 REPL 时，程序可能面对**两种完全不同的标准输入来源**：
+1. **交互式终端（TTY）**：直接运行 `./build/SCHEME_INT`，由人从键盘逐行输入表达式；
+2. **非交互式输入（管道或文件重定向）**：例如 `./build/SCHEME_INT < test.scm`、`echo "(+ 1 2)" | ./build/SCHEME_INT`，或自动化测试 `python3 test/run_tests.py` 将 `.scm` 文件喂给解释器。
+
+#### 1. 为什么必须区分这两种模式？
+
+核心矛盾在于 **`input.peek()` 与提示符 `scheme> ` 的先后顺序**：
+- **在交互模式下**：`input.peek()`（底层调用 `std::istream::peek()`）在输入缓冲区为空时会**阻塞等待用户敲入下一行并按回车**（或按 EOF 快捷键结束输入：Linux/macOS 为 `Ctrl+D`，Windows 为 `Ctrl+Z` 后回车）。如果先调用 `input.peek()` 再打印 `scheme> `，终端上会一片空白，用户根本不知道程序正在等待输入。因此交互模式**必须先输出 `scheme> ` 并 `std::flush`，再去 `peek()`**。
+- **在非交互模式下**：如果也在检查 EOF 之前就打印 `scheme> `，当输入文件读到末尾（EOF）时，程序会多打印一个孤立的 `scheme> ` 再退出。因此非交互模式应**先判断 `input.peek() == -1` 是否到达 EOF**，确认还有剩余输入再打印提示符（或者干脆在非交互模式下不打印提示符；两种写法都兼容 `test/run_tests.py` 的自动提示符剥离逻辑）。
+
+#### 2. 跨平台原理与新概念（Windows vs. Linux/macOS）
+
+C++ 标准库本身没有提供“判断 `stdin` 是否连接在交互终端上”的接口，必须调用操作系统 API，而 Windows 与类 Unix（Linux/macOS）的头文件和函数名不同。这里涉及三个概念：
+
+| 概念 | 作用与说明 |
+|---|---|
+| 条件编译 `#ifdef _WIN32 ... #else ... #endif` | 预处理器在正式编译前根据宏定义决定保留哪一段代码。`_WIN32` 在 Windows（包括 64 位 Windows，无论 MSVC 还是 MinGW）下默认已定义，在 Linux/macOS 下未定义，从而一份源码可在不同平台编译通过。 |
+| `stdin` 与 `fileno` / `_fileno` | 操作系统用整数**文件描述符（fd）**标识打开的 I/O 流。`stdin`（来自 `<cstdio>`）是 C 标准输入流；`fileno(stdin)`（Windows 下为 `_fileno(stdin)`）用于取出其底层整数描述符。 |
+| `isatty` / `_isatty` | 名字源自 *is a teletype (terminal)*。传入文件描述符后，返回**非 `0`** 表示标准输入来自交互终端，返回 **`0`** 表示标准输入来自文件重定向或管道。Linux/macOS 需 `#include <unistd.h>`，Windows 需 `#include <io.h>`。 |
+
+#### 3. 参考代码
+
+你可以直接参考以下跨平台交互模式检测与提示符输出时机的写法：
+
+```cpp
+#include <cstdio>
+#include <iostream>
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+const bool interactive =
+#ifdef _WIN32
+    _isatty(_fileno(stdin)) != 0;
+#else
+    isatty(fileno(stdin)) != 0;
+#endif
+
+while (true) {
+    // 交互模式：先输出提示符并刷新，再等待 peek()
+    if (interactive) std::cout << "scheme> " << std::flush;
+    if (input.peek() == -1) break;
+    // 非交互模式：确认未到 EOF 再输出提示符（也可省略此行，非交互时不输出提示符）
+    if (!interactive) std::cout << "scheme> " << std::flush;
+
+    // 在这里继续完成读取（Reader）、分析（Analyzer）、求值（Evaluator）与输出/错误恢复逻辑
+}
+```
+
+> **提示：** 若输入文件末尾是未闭合括号等真正不完整的 datum（例如 `(1 2` 后直接 EOF），需要注意区分“纯空白/注释导致的正常结束”与“不完整表达式报错”；同时请保证测试脚本 `test/run_tests.py` 能收到正常结果在 `std::cout`、报错信息在 `std::cerr`、并在 EOF 时返回 `0`。
+
 **C++ hints：**
 
 - `std::optional` 可表示没有产生表达式。
@@ -270,6 +326,6 @@ Git 提交历史的组织与管理，作为git主讲，我希望更多的人能�
 
 
 ### Acknowledgement:
-Developed by 2025级肖睿铭 [@albus](albus.xiao@sjtu.edu.cn)
+Developed by 2025级肖睿铭 [@albus](mailto:albus.xiao@sjtu.edu.cn)
 
-Thanks to ???
+Thanks to 2026级宛建宇 [@SDY](mailto:purplecloud@sjtu.edu.cn) ,感谢他在第一轮实现过程中的积极反馈和谏言。
