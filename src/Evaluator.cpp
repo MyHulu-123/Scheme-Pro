@@ -7,14 +7,151 @@
 #include <stdexcept>
 #include <utility>
 
-namespace {
-    [[noreturn]] void evaluation_not_implemented()
-    {
-        throw std::logic_error("TODO Evaluation: evaluator is not implemented");
-    }
-}
+#include <cstdint>
+#include <iostream>
+#include <limits>
+#include <numeric>
+
 
 namespace Evaluator {
+
+    namespace {
+        using Arguments = std::vector<Datum>;
+        using Wide = std::int64_t;
+
+        struct Fraction
+        {
+            Wide numerator;
+            Wide denominator;
+        };
+
+        constexpr Wide wide_max = std::numeric_limits<Wide>::max();
+        
+        Wide checked_add(Wide a, Wide b) {
+            if ((b > 0 && a > wide_max - b) ||
+                (b < 0 && a < -wide_max - b)) {
+                throw SchemeException::Evaluator_Error("Numeric intermediate out of range");
+            }
+            return a + b;
+        }
+
+        Wide checked_multiply(Wide a, Wide b) {
+            const Wide magnitude_a = a < 0 ? -a : a;
+            const Wide magnitude_b = b < 0 ? -b : b;
+            if (magnitude_b != 0 && magnitude_a > wide_max / magnitude_b) {
+                throw SchemeException::Evaluator_Error("Numeric intermediate out of range");
+            }
+            return a * b;
+        }
+
+        Fraction normalize(Wide numerator, Wide denominator) {
+            if (denominator == 0) {
+                throw SchemeException::Evaluator_Error("Division by zero");
+            }
+            if (denominator < 0) {
+                numerator = -numerator;
+                denominator = -denominator;
+            }
+            const Wide divisor = std::gcd(numerator, denominator);
+            return {numerator / divisor, denominator / divisor};
+        }
+
+        template<class T>
+        const auto& datum_value(const Datum& datum) {
+            return static_cast<const T&>(*datum.base).value;
+        }
+
+        bool is_number(const Datum& datum) {
+            const auto type = datum.getType();
+            return type == Datum_Type::D_Integer || type == Datum_Type::D_Rational;
+        }
+
+        Fraction as_fraction(const Datum& datum) {
+            if (datum.getType() == Datum_Type::D_Integer) {
+                return {datum_value<IntegerDatum>(datum), 1};
+            }
+            if (datum.getType() == Datum_Type::D_Rational) {
+                const auto [numerator, denominator] = datum_value<RationalNumberDatum>(datum);
+                return normalize(numerator, denominator);
+            }
+            throw SchemeException::Unexpected_Type("Expected a number");
+        }
+
+        Datum make_number(Fraction value) {
+            if (value.numerator < std::numeric_limits<int>::min() ||
+                value.numerator > std::numeric_limits<int>::max() ||
+                value.denominator > std::numeric_limits<int>::max()) {
+                throw SchemeException::Evaluator_Error("Numeric result out of range");
+            }
+
+            const int numerator = static_cast<int>(value.numerator);
+            if (value.denominator == 1) {
+                return Datum(std::make_shared<IntegerDatum>(numerator));
+            }
+            return Datum(std::make_shared<RationalNumberDatum>(
+                std::pair{numerator, static_cast<int>(value.denominator)}));
+        }
+
+        Fraction add_fractions(Fraction a, Fraction b) {
+            const auto common = std::gcd(a.denominator, b.denominator);
+            const auto left = checked_multiply(a.numerator, b.denominator / common);
+            const auto right = checked_multiply(b.numerator, a.denominator / common);
+            return normalize(checked_add(left, right),
+                            checked_multiply(a.denominator / common, b.denominator));
+        }
+
+        Fraction multiply_fractions(Fraction a, Fraction b) {
+            const auto left = std::gcd(a.numerator, b.denominator);
+            const auto right = std::gcd(b.numerator, a.denominator);
+            return normalize(checked_multiply(a.numerator / left, b.numerator / right),
+                            checked_multiply(a.denominator / right, b.denominator / left));
+        }
+
+        enum class Arithmetic { add, subtract, multiply, divide };
+
+        Datum arithmetic(const Arguments& arguments, Arithmetic operation) {
+            Fraction result{0, 1};
+            if (operation == Arithmetic::multiply || operation == Arithmetic::divide) {
+                result = {1, 1};
+            }
+
+            std::size_t first = 0;
+            if (operation == Arithmetic::subtract || operation == Arithmetic::divide) {
+                if (arguments.empty()) {
+                    throw SchemeException::Evaluator_Error("Expected at least one argument");
+                }
+                if (arguments.size() > 1) {
+                    result = as_fraction(arguments.front());
+                    first = 1;
+                }
+            }
+
+            for (std::size_t i = first; i < arguments.size(); ++i) {
+                const auto operand = as_fraction(arguments[i]);
+                switch (operation) {
+                case Arithmetic::add:
+                    result = add_fractions(result, operand);
+                    break;
+                case Arithmetic::subtract:
+                    result = add_fractions(result, {-operand.numerator, operand.denominator});
+                    break;
+                case Arithmetic::multiply:
+                    result = multiply_fractions(result, operand);
+                    break;
+                case Arithmetic::divide:
+                    result = multiply_fractions(
+                        result, normalize(operand.denominator, operand.numerator));
+                    break;
+                }
+            }
+            return make_number(result);
+        }
+        Datum make_boolean(bool value) {
+            return Datum(std::make_shared<BooleanDatum>(value));
+        }
+    }
+
+
     Datum result_value(EvalResult result) {
         if (auto* value = std::get_if<Datum>(&result.result)) {
             return std::move(*value);
