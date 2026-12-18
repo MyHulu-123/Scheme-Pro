@@ -11,9 +11,9 @@ namespace Datum_Utility
 
     Datum::Datum(DatumBase* datum):base(datum){}
     Datum::Datum(std::shared_ptr<DatumBase> datum):base(std::move(datum)){}
-    Datum* Datum::operator->(){return this;}
-    Datum& Datum::operator*(){return *this;}
-    Datum* Datum::get(){return this;}
+    DatumBase* Datum::operator->(){return base.get();}
+    DatumBase& Datum::operator*(){return *base;}
+    DatumBase* Datum::get(){return base.get();}
     Datum_Type Datum::getType() const {return base->getType();}
     template <>
    void BooleanDatum::write(std::ostream& out) const
