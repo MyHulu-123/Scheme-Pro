@@ -170,8 +170,7 @@ namespace Evaluator {
             if (is_number(a) && is_number(b)) {
                 const auto left = as_fraction(a);
                 const auto right = as_fraction(b);
-                return left.numerator == right.numerator &&
-                    left.denominator == right.denominator;
+                return left.numerator == right.numerator && left.denominator == right.denominator;
             }
             if (a.getType() != b.getType()) return false;
 
@@ -289,8 +288,125 @@ namespace Evaluator {
         return result_value(procedure->apply(arguments, env));
     }
 
-    std::shared_ptr<Env> make_global_environment(CompileEnv&)
+    std::shared_ptr<Env> make_global_environment(CompileEnv& compile_env)
     {
-        return std::make_shared<Env>();
+        if (!compile_env.is_global() || !compile_env.local_vars.empty()) {
+            throw SchemeException::Evaluator_Error("Expected an empty global compile environment");
+        }
+
+        CompileEnv names;
+        auto env = std::make_shared<Env>();
+
+        const auto bind = [&](const char* name, auto function) {
+            auto procedure = std::make_shared<PrimitiveProcedure>(name, std::move(function));
+            names.add(name);
+            env->add(Datum(std::move(procedure)));
+        };
+
+        const auto bind_arithmetic = [&](const char* name, Arithmetic operation) {
+            bind(name, [operation](const Arguments& arguments) {
+                return arithmetic(arguments, operation);
+            });
+        };
+
+        const auto bind_comparison = [&](const char* name, auto compare) {
+            bind(name, [compare](const Arguments& arguments) {
+                if (arguments.size() < 2) {
+                    throw SchemeException::Evaluator_Error("Expected at least two numbers");
+                }
+
+                auto previous = as_fraction(arguments.front());
+                bool matches = true;
+                for (std::size_t i = 1; i < arguments.size(); ++i) {
+                    const auto current = as_fraction(arguments[i]);
+                    const bool adjacent = compare(previous.numerator * current.denominator,
+                                                current.numerator * previous.denominator);
+                    matches = matches && adjacent;
+                    previous = current;
+                }
+                return make_boolean(matches);
+            });
+        };
+
+        const auto bind_fixed = [&](const char* name, std::size_t count, auto function) {
+            bind(name, [name, count, function](const Arguments& arguments) {
+                if (arguments.size() != count) {
+                    throw SchemeException::Evaluator_Error(
+                        std::string(name) + " expects " + std::to_string(count) + " argument(s)");
+                }
+                return function(arguments);
+            });
+        };
+
+        const auto bind_predicate = [&](const char* name, auto predicate) {
+            bind_fixed(name, 1, [predicate](const Arguments& arguments) {
+                return make_boolean(predicate(arguments.front()));
+            });
+        };
+
+        bind_arithmetic("+", Arithmetic::add);
+        bind_arithmetic("-", Arithmetic::subtract);
+        bind_arithmetic("*", Arithmetic::multiply);
+        bind_arithmetic("/", Arithmetic::divide);
+
+        bind_comparison("=", std::equal_to<>{});
+        bind_comparison("<", std::less<>{});
+        bind_comparison(">", std::greater<>{});
+        bind_comparison("<=", std::less_equal<>{});
+        bind_comparison(">=", std::greater_equal<>{});
+
+        bind_fixed("cons", 2, [](const Arguments& a) {
+            return make_pair(a[0], a[1]);
+        });
+        bind_fixed("car", 1, [](const Arguments& a) {
+            return expect_pair(a[0]).first;
+        });
+        bind_fixed("cdr", 1, [](const Arguments& a) {
+            return expect_pair(a[0]).second;
+        });
+        bind("list", [](const Arguments& a) {
+            Datum result = NilAccessor::nil_datum();
+            for (auto it = a.rbegin(); it != a.rend(); ++it) {
+                result = make_pair(*it, std::move(result));
+            }
+            return result;
+        });
+
+        bind_predicate("null?", [](const Datum& value) {
+            return value.getType() == Datum_Type::D_NIL;
+        });
+        bind_predicate("pair?", [](const Datum& value) {
+            return value.getType() == Datum_Type::D_Pair;
+        });
+        bind_predicate("list?", is_list);
+        bind_predicate("not", [](const Datum& value) {
+            return value.getType() == Datum_Type::D_Boolean &&
+                !datum_value<BooleanDatum>(value);
+        });
+        bind_predicate("boolean?", [](const Datum& value) {
+            return value.getType() == Datum_Type::D_Boolean;
+        });
+        bind_predicate("number?", is_number);
+        bind_predicate("symbol?", [](const Datum& value) {
+            return value.getType() == Datum_Type::D_Symbol;
+        });
+
+        bind_fixed("eq?", 2, [](const Arguments& a) {
+            return make_boolean(equal_values(a[0], a[1]));
+        });
+        bind_fixed("equal?", 2, [](const Arguments& a) {
+            return make_boolean(equal_structure(a[0], a[1]));
+        });
+        bind_fixed("write", 1, [](const Arguments& a) {
+            a[0].base->write(std::cout);
+            return Datum(std::make_shared<VoidDatum>());
+        });
+        bind_fixed("newline", 0, [](const Arguments&) {
+            std::cout.put('\n');
+            return Datum(std::make_shared<VoidDatum>());
+        });
+
+        compile_env.local_vars.swap(names.local_vars);
+        return env;
     }
 }
