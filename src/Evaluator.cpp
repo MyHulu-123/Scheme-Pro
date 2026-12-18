@@ -146,8 +146,68 @@ namespace Evaluator {
             }
             return make_number(result);
         }
+
         Datum make_boolean(bool value) {
             return Datum(std::make_shared<BooleanDatum>(value));
+        }
+
+        bool equal_values(const Datum& a, const Datum& b) {
+            if (a.getType() != b.getType()) return false;
+
+            switch (a.getType()) {
+            case Datum_Type::D_Integer:
+                return datum_value<IntegerDatum>(a) == datum_value<IntegerDatum>(b);
+            case Datum_Type::D_Boolean:
+                return datum_value<BooleanDatum>(a) == datum_value<BooleanDatum>(b);
+            case Datum_Type::D_Symbol:
+                return datum_value<SymbolDatum>(a) == datum_value<SymbolDatum>(b);
+            default:
+                return a.base == b.base;
+            }
+        }
+
+        bool equal_structure(const Datum& a, const Datum& b) {
+            if (is_number(a) && is_number(b)) {
+                const auto left = as_fraction(a);
+                const auto right = as_fraction(b);
+                return left.numerator == right.numerator &&
+                    left.denominator == right.denominator;
+            }
+            if (a.getType() != b.getType()) return false;
+
+            switch (a.getType()) {
+            case Datum_Type::D_String:
+                return datum_value<StringDatum>(a) == datum_value<StringDatum>(b);
+            case Datum_Type::D_Character:
+                return datum_value<CharacterDatum>(a) == datum_value<CharacterDatum>(b);
+            case Datum_Type::D_Pair: {
+                const auto& [a_head, a_tail] = datum_value<PairDatum>(a);
+                const auto& [b_head, b_tail] = datum_value<PairDatum>(b);
+                return equal_structure(a_head, b_head) && equal_structure(a_tail, b_tail);
+            }
+            default:
+                return equal_values(a, b);
+            }
+        }
+
+        const auto& expect_pair(const Datum& datum) {
+            if (datum.getType() != Datum_Type::D_Pair) {
+                throw SchemeException::Unexpected_Type("Expected a pair");
+            }
+            return datum_value<PairDatum>(datum);
+        }
+
+        Datum make_pair(Datum head, Datum tail) {
+            return Datum(std::make_shared<PairDatum>(
+                std::pair{std::move(head), std::move(tail)}));
+        }
+
+        bool is_list(Datum datum) {
+            while (datum.getType() == Datum_Type::D_Pair) {
+                const Datum tail = datum_value<PairDatum>(datum).second;
+                datum = tail;
+            }
+            return datum.getType() == Datum_Type::D_NIL;
         }
     }
 
