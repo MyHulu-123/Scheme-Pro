@@ -28,6 +28,10 @@ namespace Frame {
         Datum_Utility::Datum get(int depth, int slot) const;
         void set(int depth, int slot, Datum_Utility::Datum);
         void add(Datum_Utility::Datum);
+        
+        std::size_t slot_count() const {
+            return slots.size();
+        }
 
     private:
         std::shared_ptr<Env> parent_;
