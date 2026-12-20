@@ -110,6 +110,9 @@ namespace {
                         std::cout << '\n';
                     }
                 } catch (const std::exception&) {
+                    while (compile_environment.local_vars.size() > environment->slot_count()) {
+                        compile_environment.remove_last();
+                    }
                     write_error();
                 }
             }
