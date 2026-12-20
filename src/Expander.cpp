@@ -5,6 +5,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <unordered_set>
 
 namespace Expander {
     using namespace Datum_Utility;
@@ -71,6 +72,106 @@ namespace Expander {
             return result;
         }
 
+        Datum expand_let(const std::vector<Datum>& form, bool recursive) {
+            if (form.size() < 3) {
+                throw SchemeException::Expander_Error(
+                    "let and letrec need bindings and a body");
+            }
+
+            std::vector<Datum> parameters;
+            std::vector<Datum> arguments;
+            std::vector<Datum> body;
+            std::unordered_set<std::string> names;
+
+            for (const auto& binding : unpack_list(form[1])) {
+                const auto parts = unpack_list(binding);
+                if (parts.size() != 2 || parts[0].getType() != Datum_Type::D_Symbol) {
+                    throw SchemeException::Expander_Error(
+                        "Expected a binding of the form (name initializer)");
+                }
+
+                const auto name = std::static_pointer_cast<SymbolDatum>(parts[0].base);
+                if (!names.insert(name->value).second) {
+                    throw SchemeException::Expander_Error("Duplicate binding: " + name->value);
+                }
+
+                const auto initializer = expand(parts[1]);
+                parameters.push_back(parts[0]);
+
+                if (recursive) {
+                    arguments.push_back(boolean(false));
+                    body.push_back(make_list({symbol("set!"), parts[0], initializer}));
+                } else {
+                    arguments.push_back(initializer);
+                }
+            }
+
+            for (std::size_t i = 2; i < form.size(); ++i) {
+                body.push_back(expand(form[i]));
+            }
+
+            std::vector<Datum> lambda{symbol("lambda"), make_list(parameters)};
+            lambda.insert(lambda.end(), body.begin(), body.end());
+
+            std::vector<Datum> call{make_list(lambda)};
+            call.insert(call.end(), arguments.begin(), arguments.end());
+            return make_list(call);
+        }
+
+        Datum expand_cond(const std::vector<Datum>& form) {
+            Datum result = make_list({symbol("if"), boolean(false), boolean(false)});
+
+            for (std::size_t i = form.size(); i > 1; --i) {
+                const auto clause = unpack_list(form[i - 1]);
+                if (clause.empty()) {
+                    throw SchemeException::Expander_Error("Empty cond clause");
+                }
+
+                const auto head = std::dynamic_pointer_cast<SymbolDatum>(clause[0].base);
+                const bool is_else = head && head->value == "else";
+                const auto marker = clause.size() > 1
+                    ? std::dynamic_pointer_cast<SymbolDatum>(clause[1].base)
+                    : nullptr;
+                const bool is_arrow = marker && marker->value == "=>";
+
+                if (is_else && (i != form.size() || clause.size() == 1 || is_arrow)) {
+                    throw SchemeException::Expander_Error("Invalid cond else clause");
+                }
+                if (is_arrow && clause.size() != 3) {
+                    throw SchemeException::Expander_Error("cond => needs one receiver");
+                }
+
+                if (clause.size() == 1 || is_arrow) {
+                    const auto test = expand(clause[0]);
+                    const auto temp = symbol("#%cond-" + std::to_string(next_temp++));
+                    const auto success = is_arrow
+                        ? make_list({expand(clause[2]), temp})
+                        : temp;
+
+                    const auto branch = make_list({symbol("if"), temp, success, result});
+                    const auto lambda = make_list({
+                        symbol("lambda"), make_list({temp}), branch
+                    });
+                    result = make_list({lambda, test});
+                    continue;
+                }
+
+                std::vector<Datum> body{symbol("begin")};
+                for (std::size_t j = 1; j < clause.size(); ++j) {
+                    body.push_back(expand(clause[j]));
+                }
+
+                const auto success = make_list(body);
+                if (is_else) {
+                    result = success;
+                } else {
+                    result = make_list({symbol("if"), expand(clause[0]), success, result});
+                }
+            }
+
+            return result;
+        }
+
         Datum expand(const Datum& datum) {
             if (datum.getType() != Datum_Type::D_Pair) {
                 return datum;
@@ -83,7 +184,12 @@ namespace Expander {
             if (name == "quote") {
                 return datum;
             }
-
+            if (name == "let" || name == "letrec") {
+                return expand_let(form, name == "letrec");
+            }
+            if (name == "cond") {
+                return expand_cond(form);
+            }
             std::size_t first_expression = 0;
             if (name == "lambda" || name == "define" || name == "set!") {
                 first_expression = 2;
