@@ -125,12 +125,18 @@ namespace {
         CallNode(ASTNode procedure, std::vector<ASTNode> operands)
             : procedure(std::move(procedure)), operands(std::move(operands)) {}
 
-        Evaluator::EvalResult eval(Frame::Env& env, bool) const override {
-            const auto callable = Evaluator::evaluate(*procedure, env);
+        Evaluator::EvalResult eval(Frame::Env& env, bool tail_position) const override {
+            auto callable = Evaluator::evaluate(*procedure, env);
             std::vector<Datum> arguments;
             arguments.reserve(operands.size());
             for (const auto& operand : operands) {
                 arguments.push_back(Evaluator::evaluate(*operand, env));
+            }
+            if (tail_position) {
+                if (auto environment = env.weak_from_this().lock()) {
+                    return Evaluator::EvalResult::tail_call(
+                        std::move(callable), std::move(arguments), std::move(environment));
+                }
             }
             return Evaluator::apply(callable, arguments, env);
         }

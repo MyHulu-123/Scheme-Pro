@@ -208,15 +208,29 @@ namespace Evaluator {
             }
             return datum.getType() == Datum_Type::D_NIL;
         }
-    }
 
-
-    Datum result_value(EvalResult result) {
-        if (auto* value = std::get_if<Datum>(&result.result)) {
-            return std::move(*value);
+        EvalResult invoke_procedure(const Datum& callable, const Arguments& arguments, Env& env)
+        {
+            const auto procedure = std::dynamic_pointer_cast<ProcedureDatum>(callable.base);
+            if (!procedure) {
+                throw SchemeException::Unexpected_Type("Call target is not a procedure");
+            }
+            return procedure->apply(arguments, env);
         }
-        throw SchemeException::Evaluator_Error("Unexpected tail call");
+
+        Datum result_value(EvalResult result)
+        {
+            while (auto* pending = std::get_if<TailCall>(&result.result)) {
+                auto call = std::move(*pending);
+                if (!call.environment) {
+                    throw SchemeException::Evaluator_Error("Missing tail call environment");
+                }
+                result = invoke_procedure(call.procedure, call.arguments, *call.environment);
+            }
+            return std::get<Datum>(std::move(result.result));
+        }
     }
+
     EvalResult::EvalResult(Datum value) : result(std::move(value)) {}
     EvalResult::EvalResult(TailCall call) : result(std::move(call)) {}
     EvalResult EvalResult::tail_call(Datum procedure, std::vector<Datum> arguments,
@@ -271,7 +285,7 @@ namespace Evaluator {
         for (std::size_t i = 0; i + 1 < body.size(); ++i) {
             evaluate(*body[i], *call_env);
         }
-        return EvalResult(evaluate(*body.back(), *call_env));
+        return body.back()->eval(*call_env, true);
     }
 
     Datum evaluate(const ASTNodeBase& node, Env& env, bool tail_position)
@@ -281,11 +295,7 @@ namespace Evaluator {
 
     Datum apply(const Datum& callable, const std::vector<Datum>& arguments, Env& env)
     {
-        const auto procedure = std::dynamic_pointer_cast<ProcedureDatum>(callable.base);
-        if (!procedure) {
-            throw SchemeException::Unexpected_Type("Call target is not a procedure");
-        }
-        return result_value(procedure->apply(arguments, env));
+        return result_value(invoke_procedure(callable, arguments, env));
     }
 
     std::shared_ptr<Env> make_global_environment(CompileEnv& compile_env)

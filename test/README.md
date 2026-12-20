@@ -96,6 +96,19 @@ python3 test/run_tests.py --filter rationals -x -v
 { echo INTEGRATION; cat test/cases/05_integration/01_macros_closures_and_state.scm; } | ./code
 ```
 
+## Bonus A 尾递归验收
+
+`test/tail_calls.scm` 通过宏生成 `begin` 的尾位置，并用计数器核对自递归和相互递归的副作用。下面的命令分别运行十万次和百万次尾调用，两次都使用 128 KiB 的栈上限。
+
+```sh
+for calls in 100000 1000000; do
+    { cat test/tail_calls.scm; printf '\n(check-tail-calls %s)\n' "$calls"; } |
+        (ulimit -s 128 && ./build/SCHEME_INT)
+done
+```
+
+每轮输出 `(done n even n)`，两个计数都应等于本轮的 `n`。
+
 ## 其他选项
 
 - `--oj-exe <path>`：指定 OJ 驱动可执行文件路径（默认 `./code`）。
